@@ -1,0 +1,524 @@
+
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>北京自由行小助手 - 最終整合版</title>
+    
+    <!-- 外部資源 CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- React & Babel Standalone (用於在瀏覽器解析 JSX/TS) -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <style>
+        :root {
+            --bj-red: #A52A2A; 
+            --bj-ink: #2F2F2F;
+            --bj-paper: #FCF5E5;
+        }
+        
+        body, button, input {
+            font-family: "STKaiti", "KaiTi", "BiauKai", "BiauKai TC", "Apple LiSung", serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .font-beijing {
+            font-family: 'Ma Shan Zheng', cursive !important;
+        }
+
+        body {
+            background-color: #EEE;
+            color: var(--bj-ink);
+        }
+
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        .animate-in {
+            animation: fadeIn 0.4s ease-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(5px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* 景點導覽專用樣式 */
+        .writing-mode-vertical-rl {
+            writing-mode: vertical-rl;
+        }
+        @keyframes spin-slow {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        .animate-spin-slow {
+            animation: spin-slow 8s linear infinite;
+        }
+    </style>
+<script type="importmap">
+{
+  "imports": {
+    "react-dom/": "https://esm.sh/react-dom@^19.2.3/",
+    "react": "https://esm.sh/react@^19.2.3",
+    "react/": "https://esm.sh/react@^19.2.3/"
+  }
+}
+</script>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef, useMemo } = React;
+
+        // ==========================================
+        // 1. 常數與資料定義 (Constants & Data)
+        // ==========================================
+        const generateId = () => Math.random().toString(36).substr(2, 9);
+
+        const createSpot = (text, time = '', transport = '') => ({
+            id: generateId(),
+            text,
+            time,
+            transport
+        });
+
+        const INITIAL_ITINERARY = [
+            { day: 'D1', date: '05/14', spots: [
+                createSpot('抵達北京', '12:35', '飛機'),
+                createSpot('飯店 check-in', '14:30', '打車'),
+                createSpot('前門大街', '16:00', '地鐵'),
+                createSpot('毛主席紀念堂', '17:00', '徒步'),
+                createSpot('天安門廣場', '17:30', '徒步'),
+                createSpot('故宮博物院', '09:00', '預約制'),
+                createSpot('景山公園', '16:30', '徒步'),
+                createSpot('四季民福烤鴨', '19:00', '晚餐')
+            ]},
+            { day: 'D2', date: '05/15', spots: [
+                createSpot('天安門廣場升旗', '04:30', '打車'),
+                createSpot('國家博物院', '09:00', '預約制'),
+                createSpot('王府井地下城', '13:00', '地鐵'),
+                createSpot('大董烤鴨店', '14:30', '午餐'),
+                createSpot('天壇公園', '16:00', '地鐵')
+            ]},
+            { day: 'D3', date: '05/16', spots: [
+                createSpot('頤和園', '09:00', '地鐵'),
+                createSpot('圓明園', '13:00', '地鐵'),
+                createSpot('花家怡園', '14:30', '午餐'),
+                createSpot('清華/北京大學', '16:00', '參觀')
+            ]},
+            { day: 'D4', date: '05/17', spots: [
+                createSpot('八達岭長城', '08:30', '包車'),
+                createSpot('鳥巢/水立方', '16:00', '打車')
+            ]},
+            { day: 'D5', date: '05/18', spots: [
+                createSpot('雍和宮', '09:00', '地鐵'),
+                createSpot('胡同漫遊', '11:00', '徒步'),
+                createSpot('什刹海/南鑼鼓巷', '18:30', '徒步')
+            ]},
+            { day: 'D6', date: '05/19', spots: [
+                createSpot('悠閒早餐', '08:30', '徒步'),
+                createSpot('前往機場', '10:30', '地鐵'),
+                createSpot('搭機回台', '13:55', '飛機')
+            ]}
+        ];
+
+        const INITIAL_CHECKLIST_TEXTS = ['護照', '台胞證', '轉接頭', '充電器', 'eSIM', '少許現金', '行動電源'];
+
+        const SPOT_GUIDES = [
+            {
+                name: '故宮博物院',
+                desc: '明清兩代的皇家宮殿，世界現存規模最大、保存最完整的木質結構古建築群。',
+                history: '始建於明永樂四年（1406年），歷時14年建成。曾有24位皇帝在此居住與理政。',
+                fact: '故宮傳說共有9999間半房，以此避開天宮萬間之數。',
+                location: { lat: 39.916, lon: 116.397 }
+            },
+            {
+                name: '天壇公園',
+                desc: '明、清兩代皇帝祭天、祈穀的場所。',
+                history: '天壇建於明永樂十八年（1420年），北圓南方，象徵「天圓地方」。',
+                fact: '回音壁的傳聲奇蹟是物理與建築的完美結合。',
+                location: { lat: 39.883, lon: 116.412 }
+            }
+        ];
+
+        // ==========================================
+        // 2. 子組件 - 行程 (PlanTab)
+        // ==========================================
+        const PlanTab = ({ itinerary, setItinerary }) => {
+            const [activeDayIdx, setActiveDayIdx] = useState(0);
+            const [editMode, setEditMode] = useState(false);
+            const [confirmDeleteIdx, setConfirmDeleteIdx] = useState(null);
+
+            const currentDay = itinerary[activeDayIdx] || itinerary[0];
+
+            const updateItineraryDeeply = (updater) => {
+                setItinerary(prev => {
+                    const newItinerary = [...prev];
+                    const spots = [...newItinerary[activeDayIdx].spots];
+                    newItinerary[activeDayIdx] = {
+                        ...newItinerary[activeDayIdx],
+                        spots: updater(spots)
+                    };
+                    return newItinerary;
+                });
+            };
+
+            const updateSpotField = (spotIdx, field, value) => {
+                updateItineraryDeeply(spots => {
+                    const newSpots = [...spots];
+                    newSpots[spotIdx] = { ...newSpots[spotIdx], [field]: value };
+                    return newSpots;
+                });
+            };
+
+            const moveSpot = (spotIdx, direction, e) => {
+                e.stopPropagation();
+                updateItineraryDeeply(spots => {
+                    const targetIdx = direction === 'up' ? spotIdx - 1 : spotIdx + 1;
+                    if (targetIdx < 0 || targetIdx >= spots.length) return spots;
+                    const newSpots = [...spots];
+                    const temp = newSpots[spotIdx];
+                    newSpots[spotIdx] = newSpots[targetIdx];
+                    newSpots[targetIdx] = temp;
+                    return newSpots;
+                });
+            };
+
+            const deleteSpot = (idx, e) => {
+                e.stopPropagation();
+                if (confirmDeleteIdx === idx) {
+                    updateItineraryDeeply(spots => spots.filter((_, i) => i !== idx));
+                    setConfirmDeleteIdx(null);
+                } else {
+                    setConfirmDeleteIdx(idx);
+                    setTimeout(() => setConfirmDeleteIdx(null), 3000);
+                }
+            };
+
+            const addSpot = () => {
+                updateItineraryDeeply(spots => [
+                    ...spots,
+                    { id: generateId(), text: '新景點', time: '12:00', transport: '地鐵' }
+                ]);
+            };
+
+            return (
+                <div className="space-y-6 px-4 pb-12 animate-in">
+                    <div className="flex overflow-x-auto no-scrollbar gap-4 py-4">
+                        {itinerary.map((day, idx) => (
+                            <button key={idx} onClick={() => { setActiveDayIdx(idx); setConfirmDeleteIdx(null); }}
+                                className={`flex-shrink-0 w-14 h-14 rounded-full border-2 flex flex-col items-center justify-center transition-all ${activeDayIdx === idx ? 'bg-[#A52A2A] text-white border-[#A52A2A] scale-110 shadow-lg' : 'border-[#A52A2A]/30 text-[#A52A2A]/60 bg-white/50'}`}>
+                                <span className="text-[13px] font-black">{day.day}</span>
+                                <span className="text-[8px] font-bold opacity-70">{day.date}</span>
+                            </button>
+                        ))}
+                    </div>
+
+                    <div className="flex justify-between items-center px-1">
+                        <h2 className="text-2xl font-beijing text-[#A52A2A]">{currentDay.day} 行程安排</h2>
+                        <button onClick={() => setEditMode(!editMode)} className={`text-[11px] font-bold px-4 py-1.5 rounded-sm border-2 border-[#A52A2A] transition-all ${editMode ? 'bg-[#A52A2A] text-white' : 'bg-white text-[#A52A2A]'}`}>
+                            {editMode ? '完成' : '編輯'}
+                        </button>
+                    </div>
+
+                    <div className="space-y-4">
+                        {currentDay.spots.map((spot, idx) => (
+                            <div key={spot.id} className="bg-white p-4 border border-[#A52A2A]/10 rounded-sm shadow-sm">
+                                {editMode ? (
+                                    <div className="space-y-3">
+                                        <div className="grid grid-cols-2 gap-3">
+                                            <input value={spot.time || ''} onChange={(e) => updateSpotField(idx, 'time', e.target.value)} className="w-full bg-gray-50 border-b border-[#A52A2A]/20 px-2 py-1 text-xs font-bold outline-none" placeholder="時間" />
+                                            <input value={spot.transport || ''} onChange={(e) => updateSpotField(idx, 'transport', e.target.value)} className="w-full bg-gray-50 border-b border-[#A52A2A]/20 px-2 py-1 text-xs font-bold outline-none" placeholder="交通" />
+                                        </div>
+                                        <input value={spot.text} onChange={(e) => updateSpotField(idx, 'text', e.target.value)} className="w-full bg-gray-50 border-b border-[#A52A2A]/20 px-2 py-1 text-sm font-bold outline-none" />
+                                        <div className="flex justify-between items-center pt-2">
+                                            <div className="flex gap-2">
+                                                <button disabled={idx === 0} onClick={(e) => moveSpot(idx, 'up', e)} className={`w-8 h-8 rounded-full border ${idx === 0 ? 'opacity-20' : 'text-[#A52A2A] border-[#A52A2A]/30'}`}><i className="fa-solid fa-arrow-up text-xs"></i></button>
+                                                <button disabled={idx === currentDay.spots.length - 1} onClick={(e) => moveSpot(idx, 'down', e)} className={`w-8 h-8 rounded-full border ${idx === currentDay.spots.length - 1 ? 'opacity-20' : 'text-[#A52A2A] border-[#A52A2A]/30'}`}><i className="fa-solid fa-arrow-down text-xs"></i></button>
+                                            </div>
+                                            <button onClick={(e) => deleteSpot(idx, e)} className={`px-3 py-1 text-[10px] font-bold rounded-sm ${confirmDeleteIdx === idx ? 'bg-red-500 text-white' : 'bg-red-50 text-red-500'}`}>{confirmDeleteIdx === idx ? '確定刪除' : '刪除'}</button>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div className="flex items-center gap-4">
+                                        <div className="flex flex-col items-center min-w-[50px] border-r border-gray-100 pr-4">
+                                            <span className="text-xs font-black text-[#A52A2A]">{spot.time || '--:--'}</span>
+                                            <div className="text-[9px] font-bold text-gray-400 bg-gray-50 px-1 py-0.5 rounded-sm mt-1">{spot.transport || '步行'}</div>
+                                        </div>
+                                        <div className="flex-grow font-bold text-gray-800">{spot.text}</div>
+                                    </div>
+                                )}
+                            </div>
+                        ))}
+                        {editMode && <button onClick={addSpot} className="w-full py-4 border-2 border-dashed border-[#A52A2A]/20 rounded-sm text-[#A52A2A] font-bold text-sm bg-white/40"><i className="fa-solid fa-plus mr-2"></i>新增行程</button>}
+                    </div>
+                </div>
+            );
+        };
+
+        // ==========================================
+        // 3. 子組件 - 記帳 (WalletTab)
+        // ==========================================
+        const WalletTab = ({ expenses, setExpenses, cnyRate, setCnyRate }) => {
+            const [calcInput, setCalcInput] = useState('');
+            const [itemName, setItemName] = useState('');
+            const [photo, setPhoto] = useState();
+            const [isEditingRate, setIsEditingRate] = useState(false);
+            const [editId, setEditId] = useState(null);
+            const [tempItem, setTempItem] = useState('');
+            const [tempAmount, setTempAmount] = useState('');
+            const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+            const fileInputRef = useRef(null);
+
+            const addExpense = () => {
+                if (!itemName.trim() || !calcInput.trim()) return;
+                const amt = parseFloat(calcInput);
+                if (isNaN(amt)) return;
+                setExpenses(prev => [{ id: generateId(), date: Date.now(), item: itemName, amountCny: amt, amountTwd: Math.round(amt * cnyRate), photo }, ...prev]);
+                setItemName(''); setCalcInput(''); setPhoto(undefined);
+            };
+
+            const deleteExpense = (id, e) => {
+                e.stopPropagation();
+                if (confirmDeleteId === id) {
+                    setExpenses(prev => prev.filter(exp => exp.id !== id));
+                    setConfirmDeleteId(null);
+                } else {
+                    setConfirmDeleteId(id);
+                    setTimeout(() => setConfirmDeleteId(null), 3000);
+                }
+            };
+
+            const handleFileUpload = (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = (event) => setPhoto(event.target.result);
+                reader.readAsDataURL(file);
+            };
+
+            return (
+                <div className="space-y-6 px-4 pb-24 animate-in">
+                    <div className="bg-white p-4 border border-[#A52A2A]/10 rounded-sm shadow-sm flex justify-between items-center">
+                        <div className="flex items-center gap-2">
+                            <i className="fa-solid fa-money-bill-transfer text-[#A52A2A]"></i>
+                            <span className="text-xs font-bold text-[#A52A2A]">1 CNY ≈ </span>
+                            {isEditingRate ? (
+                                <input type="number" value={cnyRate} onChange={e => setCnyRate(parseFloat(e.target.value))} onBlur={() => setIsEditingRate(false)} autoFocus className="w-16 border-b border-[#A52A2A] outline-none text-center font-black" />
+                            ) : (
+                                <span onClick={() => setIsEditingRate(true)} className="text-lg font-black border-b border-dashed border-[#A52A2A]/30 text-[#A52A2A]">{cnyRate} TWD</span>
+                            )}
+                        </div>
+                    </div>
+
+                    <div className="bg-white p-6 rounded-sm border border-[#A52A2A]/10 shadow-sm space-y-4">
+                        <input placeholder="品項名稱" value={itemName} onChange={e => setItemName(e.target.value)} className="w-full border-b py-2 outline-none font-bold text-gray-800" />
+                        <div className="flex gap-4 items-end">
+                            <input placeholder="CNY 金額" type="number" value={calcInput} onChange={e => setCalcInput(e.target.value)} className="flex-grow border-b py-2 outline-none text-2xl font-black text-[#A52A2A]" />
+                            <button onClick={() => fileInputRef.current.click()} className="w-12 h-12 bg-gray-50 border border-dashed rounded-sm flex items-center justify-center">
+                                {photo ? <img src={photo} className="w-full h-full object-cover" /> : <i className="fa-solid fa-camera text-gray-300"></i>}
+                            </button>
+                            <input type="file" ref={fileInputRef} className="hidden" onChange={handleFileUpload} />
+                            <button onClick={addExpense} className="bg-[#A52A2A] text-white px-6 h-12 rounded-sm font-bold">記帳</button>
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                        <div className="bg-[#A52A2A] p-4 rounded-sm text-white"><p className="text-[10px] opacity-60">TOTAL CNY</p><p className="text-xl font-black">¥{expenses.reduce((s, e) => s + e.amountCny, 0)}</p></div>
+                        <div className="bg-white border border-[#A52A2A]/10 p-4 rounded-sm text-[#A52A2A]"><p className="text-[10px] opacity-40">TOTAL TWD</p><p className="text-xl font-black">${expenses.reduce((s, e) => s + e.amountTwd, 0)}</p></div>
+                    </div>
+
+                    <div className="space-y-3">
+                        {expenses.map(exp => (
+                            <div key={exp.id} className="bg-white p-4 border rounded-sm flex justify-between items-center">
+                                <div className="flex items-center gap-3">
+                                    <div className="w-10 h-10 bg-gray-50 rounded-sm overflow-hidden flex items-center justify-center">{exp.photo ? <img src={exp.photo} className="w-full h-full object-cover" /> : <i className="fa-solid fa-receipt text-gray-200"></i>}</div>
+                                    <div><p className="font-bold text-gray-800 text-sm">{exp.item}</p><p className="text-[9px] text-gray-400">{new Date(exp.date).toLocaleDateString()}</p></div>
+                                </div>
+                                <div className="flex items-center gap-4">
+                                    <div className="text-right"><p className="text-lg font-black text-[#A52A2A]">¥{exp.amountCny}</p><p className="text-[9px] text-gray-300">≈ NT${exp.amountTwd}</p></div>
+                                    <button onClick={(e) => deleteExpense(exp.id, e)} className={`w-8 h-8 rounded-sm ${confirmDeleteId === exp.id ? 'bg-red-500 text-white' : 'text-gray-200'}`}><i className="fa-solid fa-trash-can text-xs"></i></button>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            );
+        };
+
+        // ==========================================
+        // 4. 子組件 - 清單 (ListsTab)
+        // ==========================================
+        const ListsTab = ({ checklist, setChecklist }) => {
+            const [newItemText, setNewItemText] = useState('');
+            const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+
+            const addItem = (e) => {
+                e.preventDefault();
+                if (!newItemText.trim()) return;
+                setChecklist(prev => [{ id: generateId(), text: newItemText, completed: false }, ...prev]);
+                setNewItemText('');
+            };
+
+            const handleDelete = (id, e) => {
+                e.stopPropagation();
+                if (confirmDeleteId === id) {
+                    setChecklist(prev => prev.filter(item => item.id !== id));
+                    setConfirmDeleteId(null);
+                } else {
+                    setConfirmDeleteId(id);
+                    setTimeout(() => setConfirmDeleteId(null), 3000);
+                }
+            };
+
+            return (
+                <div className="p-5 space-y-8 pb-24 animate-in">
+                    <form onSubmit={addItem} className="flex gap-2 bg-white p-2 border border-[#A52A2A]/10 shadow-sm rounded-sm">
+                        <input value={newItemText} onChange={e => setNewItemText(e.target.value)} placeholder="新增私人必備項目..." className="flex-grow px-4 py-2 text-sm font-bold outline-none" />
+                        <button type="submit" className="bg-[#A52A2A] text-white w-10 h-10 rounded-sm"><i className="fa-solid fa-plus"></i></button>
+                    </form>
+                    <div className="bg-white border rounded-sm overflow-hidden shadow-lg">
+                        {checklist.map(item => (
+                            <div key={item.id} onClick={() => setChecklist(prev => prev.map(i => i.id === item.id ? { ...i, completed: !i.completed } : i))} className="flex items-center gap-4 p-4 border-b last:border-0 active:bg-red-50 cursor-pointer">
+                                <div className={`w-6 h-6 rounded flex-shrink-0 flex items-center justify-center border-2 ${item.completed ? 'bg-[#A52A2A] border-[#A52A2A] text-white' : 'border-[#A52A2A]/30 bg-white'}`}>{item.completed && <i className="fa-solid fa-check text-xs"></i>}</div>
+                                <span className={`flex-grow font-bold ${item.completed ? 'text-gray-300 line-through' : 'text-gray-800'}`}>{item.text}</span>
+                                <button onClick={(e) => handleDelete(item.id, e)} className={`text-xs font-bold ${confirmDeleteId === item.id ? 'text-red-500' : 'text-gray-200'}`}><i className="fa-solid fa-xmark"></i></button>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            );
+        };
+
+        // ==========================================
+        // 5. 子組件 - 導覽 (GuideTab)
+        // ==========================================
+        const GuideTab = () => (
+            <div className="p-5 space-y-12 pb-32">
+                <header className="pt-10 text-center relative">
+                    <h2 className="text-5xl font-beijing text-[#A52A2A] tracking-[0.2em]">皇城名勝誌</h2>
+                </header>
+                {SPOT_GUIDES.map((spot, idx) => (
+                    <article key={idx} className="bg-white p-8 rounded-sm border border-[#A52A2A]/10 shadow-sm relative">
+                        <h3 className="text-2xl font-black text-[#A52A2A] mb-4">{spot.name}</h3>
+                        <p className="text-gray-800 font-bold italic mb-6 border-l-4 border-[#A52A2A]/20 pl-4">{spot.desc}</p>
+                        <p className="text-gray-600 text-sm leading-relaxed mb-6">{spot.history}</p>
+                        <div className="bg-[#A52A2A]/5 p-4 rounded-sm"><p className="text-[#A52A2A] text-sm font-bold italic">「{spot.fact}」</p></div>
+                    </article>
+                ))}
+            </div>
+        );
+
+        // ==========================================
+        // 6. 子組件 - 資訊 (InfoTab)
+        // ==========================================
+        const InfoTab = () => (
+            <div className="p-5 space-y-12 pb-24">
+                <section className="space-y-6">
+                    <h2 className="text-2xl font-bold text-[#A52A2A] border-b-2 border-[#A52A2A]/20 pb-3"><i className="fa-solid fa-phone-flip mr-2"></i>緊急服務</h2>
+                    <div className="grid grid-cols-2 gap-4">
+                        {[
+                            { label: '報警', number: '110', icon: 'fa-shield-halved' },
+                            { label: '急救', number: '120', icon: 'fa-truck-medical' },
+                            { label: '消防', number: '119', icon: 'fa-fire-extinguisher' },
+                            { label: '交通事故', number: '122', icon: 'fa-car-burst' }
+                        ].map(c => (
+                            <div key={c.number} className="bg-[#A52A2A] p-5 rounded-sm text-white flex flex-col items-center justify-center gap-1 shadow-lg border border-[#A52A2A] select-all">
+                                <i className={`fa-solid ${c.icon} text-2xl mb-1 opacity-80`}></i>
+                                <span className="text-[10px] font-bold opacity-70 uppercase tracking-widest">{c.label}</span>
+                                <span className="text-2xl font-black tracking-widest">{c.number}</span>
+                            </div>
+                        ))}
+                    </div>
+                </section>
+                <section className="space-y-6">
+                    <h2 className="text-2xl font-bold text-[#A52A2A] border-b-2 border-[#A52A2A]/20 pb-3"><i className="fa-solid fa-circle-check mr-2"></i>入境須知</h2>
+                    <div className="bg-white p-6 rounded-sm shadow-md space-y-6">
+                        <div className="flex gap-4">
+                            <div className="w-12 h-12 rounded-full bg-red-50 flex items-center justify-center shrink-0"><i className="fa-solid fa-wallet text-[#A52A2A]"></i></div>
+                            <div><h4 className="font-bold text-[#A52A2A]">支付寶/微信支付</h4><p className="text-sm text-gray-500 mt-1">北京幾乎不收現金，請務必先完成實名認證與綁卡。</p></div>
+                        </div>
+                        <div className="flex gap-4">
+                            <div className="w-12 h-12 rounded-full bg-red-50 flex items-center justify-center shrink-0"><i className="fa-solid fa-id-card text-[#A52A2A]"></i></div>
+                            <div><h4 className="font-bold text-[#A52A2A]">台胞證 (隨身攜帶)</h4><p className="text-sm text-gray-500 mt-1">進入景點、搭地鐵、飯店入住皆須隨時查驗身分。</p></div>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        );
+
+        // ==========================================
+        // 7. 主程式 (Main App)
+        // ==========================================
+        const App = () => {
+            const [activeTab, setActiveTab] = useState('PLAN');
+            const [itinerary, setItinerary] = useState(INITIAL_ITINERARY);
+            const [expenses, setExpenses] = useState([]);
+            const [checklist, setChecklist] = useState([]);
+            const [cnyRate, setCnyRate] = useState(4.5);
+
+            const STORAGE_KEY = 'bj_travel_all_in_one_v1';
+
+            useEffect(() => {
+                const saved = localStorage.getItem(STORAGE_KEY);
+                if (saved) {
+                    const d = JSON.parse(saved);
+                    setItinerary(d.itinerary || INITIAL_ITINERARY);
+                    setExpenses(d.expenses || []);
+                    setChecklist(d.checklist || INITIAL_CHECKLIST_TEXTS.map(t => ({ id: generateId(), text: t, completed: false })));
+                    setCnyRate(d.cnyRate || 4.5);
+                } else {
+                    setChecklist(INITIAL_CHECKLIST_TEXTS.map(t => ({ id: generateId(), text: t, completed: false })));
+                }
+            }, []);
+
+            useEffect(() => {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify({ itinerary, expenses, checklist, cnyRate }));
+            }, [itinerary, expenses, checklist, cnyRate]);
+
+            return (
+                <div className="flex flex-col min-h-screen max-w-md mx-auto relative bg-[#FCF5E5] pb-24 overflow-x-hidden border-x border-[#A52A2A]/20 shadow-2xl">
+                    <header className="pt-8 pb-4 px-6 flex flex-col items-center">
+                        <div className="text-sm text-[#A52A2A] font-bold tracking-tighter opacity-60 uppercase mb-2">2026 Beijing Trip</div>
+                        <h1 className="text-4xl font-beijing tracking-[0.2em] text-[#A52A2A]">北京自由行</h1>
+                    </header>
+
+                    <main className="flex-grow">
+                        {activeTab === 'PLAN' && <PlanTab itinerary={itinerary} setItinerary={setItinerary} />}
+                        {activeTab === 'WALLET' && <WalletTab expenses={expenses} setExpenses={setExpenses} cnyRate={cnyRate} setCnyRate={setCnyRate} />}
+                        {activeTab === 'LISTS' && <ListsTab checklist={checklist} setChecklist={setChecklist} />}
+                        {activeTab === 'GUIDE' && <GuideTab />}
+                        {activeTab === 'INFO' && <InfoTab />}
+                    </main>
+
+                    <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-white border-t border-[#A52A2A]/20 py-3 px-2 flex justify-around items-center z-50 shadow-2xl">
+                        <NavItem icon="fa-calendar-day" label="行程" active={activeTab === 'PLAN'} onClick={() => setActiveTab('PLAN')} />
+                        <NavItem icon="fa-wallet" label="記帳" active={activeTab === 'WALLET'} onClick={() => setActiveTab('WALLET')} />
+                        <NavItem icon="fa-list-check" label="清單" active={activeTab === 'LISTS'} onClick={() => setActiveTab('LISTS')} />
+                        <NavItem icon="fa-scroll" label="導覽" active={activeTab === 'GUIDE'} onClick={() => setActiveTab('GUIDE')} />
+                        <NavItem icon="fa-circle-info" label="資訊" active={activeTab === 'INFO'} onClick={() => setActiveTab('INFO')} />
+                    </nav>
+                </div>
+            );
+        };
+
+        const NavItem = ({ icon, label, active, onClick }) => (
+            <button onClick={onClick} className={`flex flex-col items-center gap-1 flex-1 transition-all ${active ? 'text-[#A52A2A] scale-105' : 'text-gray-400 opacity-60'}`}>
+                <i className={`fa-solid ${icon} text-lg`}></i>
+                <span className="text-[10px] font-bold tracking-widest">{label}</span>
+            </button>
+        );
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
